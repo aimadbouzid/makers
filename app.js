@@ -1217,7 +1217,7 @@ function ligne(p, rang = null) {
         ${modeleBadge(p)}
         ${vu ? html`<span>${vu}</span>` : ''}
         ${starsView(p)}
-        ${p.commentsCount ? html`<span class="repl" title="${p.commentsCount} réponse${p.commentsCount > 1 ? 's' : ''}">${ICON.bulle}${p.commentsCount}</span>` : ''}
+        ${p.commentsCount ? html`<span class="repl" title="${p.commentsCount} commentaire${p.commentsCount > 1 ? 's' : ''}">${ICON.bulle}${p.commentsCount}</span>` : ''}
         ${auteurLien(p)}
         <span>${ago(p.approvedAt || p.createdAt)}</span>
       </div>
@@ -1333,17 +1333,17 @@ function bandeauMakers() {
 // L'annuaire : qui vend, qui fait un podcast, qui publie. Chaque maker mène à son profil.
 async function makersView(q) {
   document.title = 'Les makers – makers.si';
-  const role = ['vendeurs', 'podcasteurs'].includes(q.get('role')) ? q.get('role') : '';
+  const role = ['vendeurs', 'podcasteurs', 'abonnements'].includes(q.get('role')) ? q.get('role') : '';
   let liste = [];
   try { liste = (await api('/makers')).makers || []; } catch { liste = []; }
-  const vus = liste.filter(m => (role === 'vendeurs' ? m.vendeur : role === 'podcasteurs' ? m.podcasts > 0 : true));
+  const vus = liste.filter(m => (role === 'vendeurs' ? m.vendeur : role === 'podcasteurs' ? m.podcasts > 0 : role === 'abonnements' ? m.suivi : true));
   const s = (n, un, pl = un + 's') => `${n} ${n > 1 ? pl : un}`;
   const onglet = (cle, nom) => html`<a href="#/makers${cle ? '?role=' + cle : ''}" class="${role === cle ? 'on' : ''}">${nom}</a>`;
   render(html`
     <div class="makers-page">
       <h1 class="page-title">Les makers</h1>
       <p class="page-sub">Celles et ceux qui vendent, publient et font des podcasts sur makers.si.</p>
-      <nav class="gg-langues" aria-label="Filtrer">${onglet('', 'Tous')}${onglet('vendeurs', 'Vendeurs')}${onglet('podcasteurs', 'Podcasteurs')}</nav>
+      <nav class="gg-langues" aria-label="Filtrer">${onglet('', 'Tous')}${onglet('vendeurs', 'Vendeurs')}${onglet('podcasteurs', 'Podcasteurs')}${S.me && !STATIQUE ? onglet('abonnements', 'Mes abonnements') : ''}</nav>
       ${vus.length ? html`<div class="makers-grille">${vus.map(m => html`
         <a class="maker-carte" href="#/membre/${encodeURIComponent(m.pseudo)}">
           <span class="maker-tete">
@@ -1351,10 +1351,11 @@ async function makersView(q) {
             <span class="maker-id"><b>@${m.pseudo}</b>
               <span class="roles">${m.vendeur ? html`<i>Vendeur</i>` : ''}${m.podcasts ? html`<i>Podcasteur</i>` : ''}${!m.vendeur && !m.podcasts ? html`<i>Créateur</i>` : ''}</span></span>
           </span>
-          <span class="maker-chiffres">${[m.produits ? s(m.produits, 'produit') : '', m.podcasts ? s(m.podcasts, 'podcast') : '', m.posts - m.produits - m.podcasts > 0 ? s(m.posts - m.produits - m.podcasts, 'autre drop') : ''].filter(Boolean).join(' · ')}</span>
+          <span class="maker-chiffres">${[m.produits ? s(m.produits, 'produit') : '', m.podcasts ? s(m.podcasts, 'podcast') : '', m.posts - m.produits - m.podcasts > 0 ? s(m.posts - m.produits - m.podcasts, 'autre drop') : '', !STATIQUE && m.abonnes ? s(m.abonnes, 'abonné') : ''].filter(Boolean).join(' · ')}</span>
           <span class="maker-apercus">${m.apercus.map(src => html`<img src="${src}" alt="" loading="lazy" width="120" height="120">`)}</span>
         </a>`)}</div>`
-        : html`<div class="empty">Personne ne correspond pour l’instant.<br>Sois le ou la première.</div>`}
+        : role === 'abonnements' ? html`<div class="empty">Tu ne suis personne pour l’instant.<br>Ouvre un profil et clique « S’abonner ».</div>`
+          : html`<div class="empty">Personne ne correspond pour l’instant.<br>Sois le ou la première.</div>`}
       <section class="makers-appel">
         <h2>Toi aussi, rejoins les makers</h2>
         <p>Vends tes produits, lance ton podcast, fais-toi connaître : un profil public avec tout ce que tu publies, relu avant d’être mis en ligne.</p>
@@ -1467,7 +1468,7 @@ function carte(p, rang = null) {
           ${gemButton(p, { court: true })}
           ${modeleBadge(p)}
           ${starsView(p)}
-          ${p.commentsCount ? html`<span class="repl" title="${p.commentsCount} réponse${p.commentsCount > 1 ? 's' : ''}">${ICON.bulle}${p.commentsCount}</span>` : ''}
+          ${p.commentsCount ? html`<span class="repl" title="${p.commentsCount} commentaire${p.commentsCount > 1 ? 's' : ''}">${ICON.bulle}${p.commentsCount}</span>` : ''}
           <span class="carte-auteur">${auteurLien(p)}</span>
         </div>
       </div>
@@ -1500,27 +1501,29 @@ function reponseLi(c) {
     </li>`;
 }
 
-const titreFil = n => (n ? `${n} réponse${n > 1 ? 's' : ''}` : 'Aucune réponse pour l’instant');
+const commentairesOuverts = p => !p.locked || (p.prix > 0 && !p.premium);
+const titreFil = n => (n ? `${n} commentaire${n > 1 ? 's' : ''}` : 'Aucun commentaire pour l’instant');
 
 function reponsesView(p, liste) {
-  // Un partage réservé ne montre pas ses réponses : elles parlent de son contenu.
-  if (p.locked) return '';
+  // L'espace privé garde ses commentaires ; un produit à vendre ouvre les siens à tous, pour
+  // qu'un client puisse poser sa question avant d'acheter.
+  if (!commentairesOuverts(p)) return '';
   return html`
     <section class="reponses">
       <h2>${ICON.bulle}${titreFil(liste.length)}</h2>
       ${liste.length ? html`<ol class="fil">${liste.map(reponseLi)}</ol>` : ''}
-      ${STATIQUE ? html`<p class="reponse-invite">Cette copie du site se lit seulement : pour répondre, passe par le site complet.</p>`
+      ${STATIQUE ? html`<p class="reponse-invite">Cette copie du site se lit seulement : pour commenter, passe par le site complet.</p>`
         : S.me ? html`
         <form class="reponse-form" data-form="comment" data-id="${p.id}">
           <textarea name="body" rows="3" maxlength="1200" required
-            placeholder="Ce qui a marché, ce que tu as changé, ce qui coince…" aria-label="Ta réponse"></textarea>
+            placeholder="Ce qui a marché, ce que tu as changé, ce qui coince…" aria-label="Ton commentaire"></textarea>
           <div class="reponse-pied">
             <span class="muted">Publiée tout de suite, signée @${S.me.pseudo}. Tu peux la supprimer ensuite.</span>
-            <button class="btn primary" type="submit">Répondre</button>
+            <button class="btn primary" type="submit">Commenter</button>
           </div>
           <p class="form-error" role="alert"></p>
         </form>`
-        : html`<p class="reponse-invite">Tu as un retour sur ce drop ? <a href="#/rejoindre">Crée un compte</a> pour répondre.</p>`}
+        : html`<p class="reponse-invite">Tu as un retour sur ce drop ? <a href="#/rejoindre">Crée un compte</a> pour commenter.</p>`}
     </section>`;
 }
 
@@ -1762,7 +1765,7 @@ async function feedView(q) {
           <h3>Les règles</h3>
           <ol>
             <li>Chaque drop est validé avant publication.</li>
-            <li>Les réponses paraissent tout de suite, signées.</li>
+            <li>Les commentaires paraissent tout de suite, signés.</li>
             <li>Pas de vidéo importée : colle le lien.</li>
             <li>Cite ta source si ce n’est pas toi.</li>
             <li>Pas de pub déguisée : une <a href="#/mise-en-avant">place payée</a> est toujours signalée.</li>
@@ -1878,10 +1881,12 @@ async function profilView(pseudo) {
           })()}
         </div>
         ${moi && !STATIQUE ? html`<a class="btn ghost" href="#/mes-partages">Gérer mes drops</a>` : ''}
+        ${!moi && !STATIQUE ? html`<button type="button" class="btn ${profil.abonne ? '' : 'primary'}" data-action="suivre" data-pseudo="${profil.pseudo}" aria-pressed="${String(!!profil.abonne)}">${profil.abonne ? 'Abonné·e' : 'S’abonner'}</button>` : ''}
       </header>
       ${moi ? html`<div class="notice">C’est ce que les autres membres voient de toi. Ton email n’y est jamais.</div>` : ''}
 
       <div class="profil-chiffres">
+        ${STATIQUE ? '' : html`<div><b data-abonnes>${profil.abonnes || 0}</b><span>${(profil.abonnes || 0) > 1 ? 'abonnés' : 'abonné'}</span></div>`}
         <div><b>${profil.posts}</b><span>${profil.posts > 1 ? 'drops' : 'drop'}</span></div>
         <div><b>${profil.gems}</b><span>${profil.gems > 1 ? 'gemmes reçues' : 'gemme reçue'}</span></div>
         <div><b>${profil.starsCount ? String(profil.stars).replace('.', ',') : '—'}</b>
@@ -1987,7 +1992,7 @@ function ficheProduit(p) {
             ${p.tags.length ? html`<div class="fiche-tags">${p.tags.map(tagLink)}</div>` : ''}
           </div>
         </section>
-        ${p.locked ? html`<section class="gg-avis"><h2>Avis <span>0</span></h2><p class="muted">Pas encore d’avis sur ce produit.</p></section>` : ''}
+
       </div>
       <aside class="gg-achat">
         <div class="gg-achat-carte">
@@ -2025,7 +2030,7 @@ async function postView(id) {
   let p;
   try { p = (await api('/posts/' + id)).post; } catch { if (deja) return; return render(html`<div class="narrow"><a class="back" href="#/">← Retour</a><div class="empty">Ce drop n’existe pas ou n’est pas encore publié.</div></div>`); }
   let reponses = [];
-  if (!p.locked) {
+  if (commentairesOuverts(p)) {
     try { reponses = (await api(`/posts/${id}/comments`)).comments || []; } catch { reponses = []; }
   }
   // Entre-temps, on a pu ouvrir une autre page : on ne réécrit pas celle-là.
@@ -2445,19 +2450,20 @@ function helpView() {
 
       <h2 class="faq-title">Questions fréquentes</h2>
       <details class="faq"><summary>Je dois créer un compte pour lire ?</summary><p>Non. Tout le contenu public est lisible sans compte. Le compte sert à partager, à donner des gemmes et des étoiles, et à demander l’accès à l’espace privé.</p></details>
-      <details class="faq"><summary>Qui peut répondre sous un drop ?</summary><p>N’importe quel membre connecté. Contrairement aux drops, une réponse n’est pas relue avant d’apparaître : elle s’affiche tout de suite, signée de ton pseudo. Tu peux supprimer les tiennes à tout moment, et l’admin peut supprimer n’importe laquelle. Si une réponse pose problème, signale le drop : le fil est relu avec lui.</p></details>
+      <details class="faq"><summary>Qui peut commenter un drop ?</summary><p>N’importe quel membre connecté. Contrairement aux drops, un commentaire n’est pas relu avant d’apparaître : elle s’affiche tout de suite, signée de ton pseudo. Tu peux supprimer les tiennes à tout moment, et l’admin peut supprimer n’importe laquelle. Si un commentaire pose problème, signale le drop : le fil est relu avec lui.</p></details>
       <details class="faq"><summary>C’est quoi le cœur « J’aime » ?</summary><p>${fr('C’est la seule façon de dire qu’un drop t’a servi. Les cœurs sont rares : tu en reçois quelques-uns par semaine, et tu en donnes au maximum un par drop. On ne peut pas aimer son propre drop.')}</p></details>
       <details class="faq"><summary>Comment marche le Top 5 ?</summary><p>Chaque drop a des points : une gemme vaut 10 points, et chaque étoile reçue en vaut 2 (cinq étoiles d’une personne = 10 points). Le <a href="#/top">Top 5</a> existe en trois versions : la semaine et le mois comptent les drops publiés sur cette période, « depuis le début » compte tout.</p></details>
       <details class="faq"><summary>Comment marche un sondage ?</summary><p>Celui qui le crée écrit la question en titre et 2 à 6 réponses. Chaque membre vote une fois et peut changer d’avis ; cliquer de nouveau sa réponse retire le vote. Les résultats s’affichent une fois qu’on a voté.</p></details>
       <details class="faq"><summary>C’est quoi l’espace privé ?</summary><p>Une section à part, marquée d’un cadenas, qui contient des drops réservés. Tout le monde voit le sujet, mais le contenu demande un accès. Aujourd’hui il se donne à la main : écris-nous pour le demander.</p></details>
       <details class="faq"><summary>On peut payer pour être en haut ?</summary><p>Oui, et c’est écrit dessus : un drop dont la place a été payée porte la mention « sponsorisé » tant qu’elle dure. Ce qui s’achète est la place, jamais la publication — le drop passe la même relecture que les autres, et payer ne donne ni gemme, ni étoile, ni point. <a href="#/mise-en-avant">Voir comment ça marche</a>.</p></details>
       <details class="faq"><summary>C’est quoi une collection ?</summary><p>Un parcours : des drops déjà publiés, remis dans l’ordre où on devrait les lire, avec un mot sur chacun. « Démarrer avec Claude Code en une soirée », par exemple. Tu n’écris rien de neuf — tu ranges, et ranger demande du jugement. Clique « Composer » depuis <a href="#/collections">les collections</a>, choisis au moins deux drops, et envoie : elle est relue comme un drop. La modifier la renvoie en relecture, sauf si tu ne touches qu’aux notes.</p></details>
-      <details class="faq"><summary>Comment je sais que mon drop est passé ?</summary><p>La cloche en haut à droite s’allume. Tu es prévenu quand un de tes drops ou une de tes collections est publié ou refusé (avec le motif), quand quelqu’un répond sous un de tes drops, quand on commande ce que tu vends, et quand un achat que tu as fait est confirmé. <b>Rien n’est envoyé par email ni poussé sur ton téléphone</b> : la liste t’attend sur <a href="#/notifications">Ce qui s’est passé</a>, et elle ne garde que les trois derniers mois. Ouvrir la page marque tout comme lu, mais n’efface rien.</p></details>
+      <details class="faq"><summary>Comment je sais que mon drop est passé ?</summary><p>La cloche en haut à droite s’allume. Tu es prévenu quand un de tes drops ou une de tes collections est publié ou refusé (avec le motif), quand quelqu’un commente un de tes drops, quand on commande ce que tu vends, et quand un achat que tu as fait est confirmé. <b>Rien n’est envoyé par email ni poussé sur ton téléphone</b> : la liste t’attend sur <a href="#/notifications">Ce qui s’est passé</a>, et elle ne garde que les trois derniers mois. Ouvrir la page marque tout comme lu, mais n’efface rien.</p></details>
       <details class="faq"><summary>C’est quoi « essayé sur » ?</summary><p>Devant un prompt ou un agent, la première question est « ça marche sur quoi ? » — le même prompt peut être excellent sur un modèle et inutile sur un autre. Quand tu partages un skill, un agent, un serveur MCP ou un prompt, tu peux donc dire sur quel modèle tu l’as essayé. On range les <b>familles</b> (Claude, GPT, Gemini…) et tu écris la version à côté (« Opus 5 »), parce qu’une famille dure des années quand une version est périmée en deux mois. Le rail de gauche te laisse alors tout filtrer : « montre-moi ce qui tourne sur Claude ». C’est facultatif, et mieux vaut le laisser vide que de deviner : annoncer un modèle qu’on n’a pas essayé, c’est refusé par la <a href="#/charte">charte</a>.</p></details>
       <details class="faq"><summary>Un agent, un serveur MCP : quelle différence avec un skill ?</summary><p>Un <b>skill</b> est un mode d’emploi que Claude lit tout seul quand ta demande correspond : tu le poses dans un dossier et tu l’oublies. Un <b>agent</b> fait un travail du début à la fin sans toi — il boucle, il se sert d’outils, et il s’arrête quand c’est fini ou quand il a besoin de toi. Un <b>serveur MCP</b> ne fait rien tout seul : il <i>donne</i> des outils à un modèle (une base de données, des fichiers, une API), et c’est le modèle qui s’en sert. En résumé : le skill explique, l’agent exécute, le MCP branche.</p></details>
       <details class="faq"><summary>Je peux vendre un skill que j’ai écrit ?</summary><p>Oui. Mets un prix dans le formulaire de drop : le <b>contenu</b> ne s’ouvre alors qu’après l’achat, mais le titre, la description et les tags restent publics — sinon personne ne saurait ce qu’il achète. Ton drop passe la même relecture que les autres, et l’équipe peut refuser une vente comme elle refuse un contenu. La plateforme retient ${S.marche?.commission ?? 5} % sur chaque vente, le reste te revient. Tu suis tout dans <a href="#/mes-ventes">Mes ventes</a>, et c'est là aussi que tu indiques <b>où être payé</b> (CCP ou BaridiMob) : sans ça, ce qui t'est dû ne peut pas t'être reversé. Ces coordonnées ne sont visibles que de toi et de l'équipe.</p></details>
       <details class="faq"><summary>Comment se passe un achat ?</summary><p>Tu cliques « Acheter » : ça enregistre une commande, ça ne prend pas d’argent. Tu arrives alors sur <a href="#/mes-achats">Mes achats</a>, qui te donne trois étapes : <b>1.</b> envoie le montant au CCP ou au compte BaridiMob indiqué ; <b>2.</b> écris ta <b>référence de commande</b> (elle commence par MK-) dans le motif du versement ; <b>3.</b> envoie la capture du versement, avec ta référence, au contact indiqué. Dès que le versement est vérifié, le contenu s’ouvre et la cloche, en haut, te prévient. Tu retrouves tout ça à tout moment dans Mes achats.</p></details>
       <details class="faq"><summary>Pourquoi une vérification à l’inscription ?</summary><p>Pour bloquer les robots qui créent des comptes en masse. Elle se fait toute seule en une seconde, il n’y a pas d’image à déchiffrer, et aucun service extérieur n’est appelé.</p></details>
+      <details class="faq"><summary>Comment suivre un maker ?</summary><p>Ouvre son profil (depuis <a href="#/makers">Les makers</a>, ou en cliquant son nom sous un drop) et clique « S’abonner ». Dès qu’il publie un drop, la cloche te prévient. Lui voit combien il a d’abonnés, jamais qui ils sont. Pour te désabonner, reclique le même bouton ; « Mes abonnements », sur la page des makers, rassemble ceux que tu suis.</p></details>
       <details class="faq"><summary>Comment ajouter mon podcast ?</summary><p>Crée ton compte, clique « New drop », choisis « Podcast », puis colle le lien où on l’écoute (YouTube, Spotify, Apple Podcasts…). Ajoute l’image de couverture, et mets la langue dans les tags : <b>darija</b>, <b>français</b>, <b>arabe</b> ou <b>kabyle</b>, pour qu’on le trouve par langue. On ne garde pas les épisodes : makers.si montre ton podcast et envoie les auditeurs là où il est. Il est relu, puis publié.</p></details>
       <details class="faq"><summary>Comment partager une vidéo ?</summary><p>On n’héberge pas de vidéo : la bibliothèque garde les skills, les prompts, les idées et les PDF. Mets ta vidéo sur YouTube, Drive ou Vimeo, puis fais un drop de type « Lien » : le nom de la vidéo en titre, son adresse dans le lien.</p></details>
       <details class="faq"><summary>Comment utiliser un skill ?</summary><p>${HOWTO}</p></details>
@@ -3328,6 +3334,15 @@ document.addEventListener('click', async (e) => {
       if (!confirm(`Marquer ${el.dataset.du} comme reversés à @${el.dataset.pseudo} ?\n\nÀ faire une fois le virement parti : le site ne fait que tenir le compte.`)) return;
       const bilan = await api(`/admin/vendeurs/${id}/regler`, { method: 'POST' });
       toast(`${bilan.total} notés comme reversés (${bilan.nombre} vente${bilan.nombre > 1 ? 's' : ''}).`); route();
+    } else if (action === 'suivre') {
+      if (!S.me) { toast('Rejoins la communauté pour t’abonner.'); return go('#/rejoindre'); }
+      const r = await api(`/membres/${encodeURIComponent(el.dataset.pseudo)}/abonnement`, { method: 'POST' });
+      el.classList.toggle('primary', !r.abonne);
+      el.textContent = r.abonne ? 'Abonné·e' : 'S’abonner';
+      el.setAttribute('aria-pressed', String(r.abonne));
+      const n = $('[data-abonnes]');
+      if (n) { n.textContent = r.abonnes; if (n.nextElementSibling) n.nextElementSibling.textContent = r.abonnes > 1 ? 'abonnés' : 'abonné'; }
+      toast(r.abonne ? `Tu suis @${el.dataset.pseudo}.` : 'Abonnement retiré.');
     } else if (action === 'acheter') {
       // On ne prend pas d'argent ici : on enregistre une commande. Le dire clairement
       // avant de cliquer évite que quelqu'un attende un formulaire de carte bancaire.
@@ -3429,7 +3444,7 @@ document.addEventListener('submit', async (e) => {
       const r = await api('/posts', { method: 'POST', body: fd });
       sentView(r.post);
     } else if (kindOf === 'comment') {
-      if (!S.me) { toast('Rejoins la communauté pour répondre.'); return go('#/rejoindre'); }
+      if (!S.me) { toast('Rejoins la communauté pour commenter.'); return go('#/rejoindre'); }
       const r = await api(`/posts/${form.dataset.id}/comments`, { method: 'POST', body: { body: fd.get('body') } });
       // On insère la réponse à la suite plutôt que de recharger la page : on reste
       // où on était, et on voit son propre message apparaître.
@@ -3439,7 +3454,7 @@ document.addEventListener('submit', async (e) => {
       ol.insertAdjacentHTML('beforeend', reponseLi(r.comment).s);
       $('h2', section).lastChild.textContent = titreFil(ol.children.length);
       form.reset();
-      toast('Réponse publiée.');
+      toast('Commentaire publié.');
     } else if (kindOf === 'versement') {
       const r = await api('/me/versement', { method: 'POST', body: {
         titulaire: fd.get('titulaire'), ccp: fd.get('ccp'), baridimob: fd.get('baridimob'),
