@@ -2,6 +2,15 @@
 
 // `fields` : ce que le formulaire de partage demande pour chaque type (le titre et la description sont toujours là).
 const TYPES = {
+  // Les podcasts algériens : on ne les héberge pas, on les range et on les montre, avec un
+  // lien pour les écouter là où ils sont (YouTube, Spotify, Apple Podcasts…).
+  podcast: {
+    label: 'Podcast', short: 'Podcast', plural: 'Podcasts algériens',
+    about: 'Les podcasts algériens, en darija, en français, en arabe, en kabyle… Écoute-les là où ils sont, et trouve le prochain à suivre.',
+    hint: 'Ton podcast, ou un podcast algérien que tu veux faire connaître.', example: 'Ex. : « Le podcast des freelances algériens »',
+    fields: ['url', 'images', 'tags'],
+    titleEx: 'Le nom du podcast', descEx: 'De quoi il parle, qui parle, dans quelle langue, et le rythme des épisodes.',
+  },
   // Les grandes familles de produits digitaux. Leur contenu se livre en fichier (un
   // ZIP le plus souvent) ou par un lien de téléchargement ; des images montrent le
   // produit avant l'achat.
@@ -233,7 +242,7 @@ const memo = new Map();
 // parfois trois secondes à arriver, c'est la différence entre une page blanche et une
 // page qui est déjà là. Rien de privé n'y est gardé (ce sont les drops publics, vus
 // par ce visiteur), et la copie est effacée à la moindre action et à la déconnexion.
-const FIL_ACCUEIL = 'fil4:t=&tag=&q=&s=top&p=&m=&prix=';
+const FIL_ACCUEIL = 'fil6:t=&tag=&q=&s=top&p=&m=&prix=';
 const CLE_FIL = 'mk-fil';
 const GARDE_MS = 7 * 86400000;
 // L'amorce : les données de l'accueil que le serveur a écrites dans la page.
@@ -315,12 +324,13 @@ async function apiStatique(chemin, method) {
     const ordre = (a, b) => b.points - a.points || (b.approvedAt || 0) - (a.approvedAt || 0);
     const enTete = new Set(melangeVitrine(ouv.slice().sort(ordre)).slice(0, 8).map(p => p.id));
     const iaOuv = posts.filter(p => !p.premium && !p.pinned);
-    return { ia: RAYONS_IA_VITRINE.map(r => {
+    const pods = posts.filter(p => !p.premium && p.type === 'podcast').sort(ordre);
+    return { podcasts: { total: pods.length, posts: pods.slice(0, 12).map(pourListe) }, ia: RAYONS_IA_VITRINE.map(r => {
       const tous = iaOuv.filter(r.garde).sort(ordre);
       return { cle: r.cle, titre: r.titre, sous: r.sous, lien: r.lien, total: tous.length, posts: tous.slice(0, 10).map(pourListe) };
     }).filter(r => r.total >= 3), rayons: RAYONS_VITRINE.map(r => {
       const tous = ouv.filter(r.garde).sort((a, b) => (enTete.has(a.id) - enTete.has(b.id)) || ordre(a, b));
-      return { cle: r.cle, titre: r.titre, lien: r.lien, total: tous.length, posts: tous.slice(0, 12).map(pourListe) };
+      return { cle: r.cle, titre: r.titre, lien: r.lien, total: tous.length, posts: tous.slice(0, 8).map(pourListe) };
     }).filter(r => r.total >= 3) };
   }
 
@@ -416,13 +426,13 @@ async function apiStatique(chemin, method) {
     // Le même filtre de vitrine que le serveur, pour que les deux copies répondent pareil.
     const prix = q.get('prix') || '';
     const rayon = q.get('rayon') || '';
-    let list = ouverts.filter(p => (!t || p.type === t)
+    let list = ouverts.filter(p => (!t || p.type === t || (t === 'formation' && p.type === 'pdf'))
       && (!fam || p.modele?.famille === fam)
       && (!tag || p.tags.includes(tag))
       && (prix !== 'payant' || p.prix > 0)
       && (prix !== 'gratuit' || !(p.prix > 0))
       && (rayon !== 'produits' || FAMILLES_PRODUIT.has(p.type))
-      && (rayon !== 'ia' || !FAMILLES_PRODUIT.has(p.type)));
+      && (rayon !== 'ia' || (!FAMILLES_PRODUIT.has(p.type) && p.type !== 'podcast')));
     if (mot) {
       list = list.filter(p => [p.title, p.description, p.content, p.author, p.tags.join(' ')]
         .join(' ').toLowerCase().includes(mot));
@@ -605,7 +615,7 @@ function header() {
 // on change de catégorie depuis n'importe quelle page. C'est ce qui fait la
 // différence entre une suite de pages et un outil.
 const TYPE_ICONE = {
-  template: 'grille', design: 'palette', code: 'terminal', formation: 'chapeau', audio: 'note', media: 'photo',
+  podcast: 'note', template: 'grille', design: 'palette', code: 'terminal', formation: 'chapeau', audio: 'note', media: 'photo',
   skill: 'dossier', agent: 'agent', mcp: 'mcp', prompt: 'code', idee: 'ampoule',
   sondage: 'sondage', montage: 'play', pdf: 'doc', lien: 'out', info: 'megaphone',
 };
@@ -639,23 +649,32 @@ function railHTML(stats, path, q) {
   // La boutique passe en tête : vendre des produits digitaux est ce que fait ce site.
   // Les deux rayons restent visibles même vides — « À vendre » est la raison d'être du
   // site, le cacher tant qu'il est vide cacherait le site lui-même.
+  // Le catalogue suit l'accueil : ce qui sert à travailler avec Claude d'abord, puis les
+  // produits digitaux, puis le rayon des achats. Les rubriques vides n'apparaissent pas.
+  const nb = cle => (cle === 'formation' ? (stats?.byType?.formation || 0) + (stats?.byType?.pdf || 0) : stats?.byType?.[cle] || 0);
+  const entree = (cle, nom) => (!stats || nb(cle) || t === cle ? html`
+        <a href="${vers('t', cle)}" class="k-${cle} ${t === cle && !prem ? 'on' : ''}">${ICON[TYPE_ICONE[cle]]}${nom} ${compte(nb(cle))}</a>` : '');
   return html`
+    ${!stats || nb('podcast') || t === 'podcast' ? html`<section>
+      <h3 class="cote">Podcasts</h3>
+      ${entree('podcast', 'Podcasts algériens')}
+      ${nb('podcast') ? ['darija', 'français', 'arabe', 'kabyle'].map(l => html`<a href="#/?t=podcast&tag=${encodeURIComponent(l)}" class="${t === 'podcast' && tag === l ? 'on' : ''}">${ICON.note}${l.charAt(0).toUpperCase() + l.slice(1)}</a>`) : ''}
+    </section>` : ''}
     <section>
-      <h3 class="cote">La boutique</h3>
-      <a href="${vers('prix', 'payant')}" class="k-vente ${prix === 'payant' ? 'on' : ''}">${ICON.etiquette}À vendre ${compte(stats?.aVendre)}</a>
-      <a href="${vers('prix', 'gratuit')}" class="k-gratuit ${prix === 'gratuit' ? 'on' : ''}">${ICON.cadeau}Offert ${compte(stats?.gratuits)}</a>
+      <h3 class="cote">Pour Claude</h3>
+      ${entree('skill', 'Skills Claude')}${entree('prompt', 'Prompts')}${entree('lien', 'Dépôts GitHub')}
+      ${entree('idee', 'Idées')}${entree('agent', 'Agents')}${entree('mcp', 'Serveurs MCP')}
     </section>
     <section>
-      <h3 class="cote">La bibliothèque</h3>
-      <a href="${vers('t', '')}" class="${rien ? 'on' : ''}">Tout ${compte(total)}</a>
-      ${Object.entries(TYPES)
-        // Une rubrique vide n'apparaît plus : quatre lignes grisées dans la colonne de
-        // gauche, sur chaque page, faisaient un site à moitié vide. Elle revient d'elle-
-        // même au premier drop publié. Celle qu'on regarde reste, même vide.
-        .filter(([cle]) => !stats || stats.byType?.[cle] || t === cle)
-        .map(([cle, v]) => html`
-        <a href="${vers('t', cle)}" class="k-${cle} ${t === cle && !prem ? 'on' : ''}">
-          ${ICON[TYPE_ICONE[cle]]}${v.plural} ${compte(stats?.byType?.[cle])}</a>`)}
+      <h3 class="cote">Produits digitaux</h3>
+      ${entree('template', 'Templates et modèles')}${entree('design', 'Design et graphisme')}${entree('code', 'Code et outils')}
+      ${entree('formation', 'Formations et guides')}${entree('audio', 'Sons et musique')}${entree('media', 'Photos et vidéos')}
+    </section>
+    <section>
+      <h3 class="cote">Acheter</h3>
+      <a href="${vers('prix', 'payant')}" class="k-vente ${prix === 'payant' ? 'on' : ''}">${ICON.etiquette}À vendre ${compte(stats?.aVendre)}</a>
+      <a href="${vers('prix', 'gratuit')}" class="k-offert ${prix === 'gratuit' ? 'on' : ''}">${ICON.cadeau}Offerts ${compte(stats?.gratuits)}</a>
+      <a href="${vers('t', '')}" class="${rien ? 'on' : ''}">${ICON.grille}Tout le site ${compte(total)}</a>
     </section>
 
     <!-- « Montre-moi ce qui tourne sur Claude. » La rubrique n'apparaît que
@@ -883,7 +902,7 @@ function gemButton(p, { compact = false, court = false, coeur = false } = {}) {
   const title = p.gemmed ? 'Reprendre ma gemme' : 'Donner une gemme';
   const mot = !compact && !court;
   return html`<button class="vote ${compact ? 'compacte' : ''} ${court ? 'court' : ''} ${p.gemmed ? 'on' : ''}" data-action="gem" data-id="${p.id}"
-    aria-pressed="${String(p.gemmed)}" aria-label="${title}" title="${title}">${coeur ? ICON.coeur : ICON.gem}<b>${p.gems || ''}</b>${mot ? html`<span class="vote-mot">${coeur ? (p.gemmed ? 'Dans mes favoris' : 'Ajouter aux favoris') : p.gems ? `gemme${p.gems > 1 ? 's' : ''}` : 'Donner une gemme'}</span>` : ''}</button>`;
+    aria-pressed="${String(p.gemmed)}" aria-label="${title}" title="${title}">${coeur ? ICON.coeur : ICON.gem}<b>${p.gems || ''}</b>${mot ? html`<span class="vote-mot">${coeur ? (p.gemmed ? 'Tu aimes' : 'J’aime') : p.gems ? `gemme${p.gems > 1 ? 's' : ''}` : 'Donner une gemme'}</span>` : ''}</button>`;
 }
 
 // Note : dans la liste, une étoile et le chiffre ; sur la page d'un partage, cinq étoiles cliquables.
@@ -1202,6 +1221,7 @@ function ligne(p, rang = null) {
 // La rangée des catégories, sous la barre : une pastille colorée et un nom, comme sur
 // les grandes boutiques de produits digitaux.
 const CATEGORIES = [
+  ['#/?t=podcast', 'note', 'Podcasts', 'k-podcast', (p, t) => t === 'podcast'],
   ['#/?t=skill', 'dossier', 'Skills Claude', 'k-skill', (p, t) => t === 'skill'],
   ['#/?t=prompt', 'code', 'Prompts', 'k-prompt', (p, t) => t === 'prompt'],
   ['#/?t=lien', 'out', 'Dépôts GitHub', 'k-lien', (p, t) => t === 'lien'],
@@ -1277,27 +1297,32 @@ function rayonVitrine(r) {
       <div class="gg-rail">${r.posts.map(p => carteProduit(p))}</div>
     </section>`;
 }
-// Le cœur de l'accueil : tout ce qui sert à travailler avec Claude, dans un bloc à part, avec
-// sa voix — une ouverture, puis un rayon par famille (skills, prompts, dépôts, idées).
-function rayonClaude(rayonsIA) {
+// Le rayon des podcasts algériens, en tête de l'accueil. Tant qu'il n'y en a aucun, la page
+// ne fait pas semblant : elle invite à ajouter le premier.
+function rayonPodcasts(pod) {
+  if (!pod?.total) {
+    if (STATIQUE) return '';
+    return html`
+      <section class="gg-podcast-appel">
+        <div>
+          <p class="gg-podcast-sur">${ICON.etincelle}Nouveau sur makers.si</p>
+          <h2>Les podcasts algériens, au même endroit</h2>
+          <p>En darija, en français, en arabe, en kabyle : montre le tien, ou fais connaître un podcast que tu aimes. Il est relu puis publié, et tout le monde peut le trouver.</p>
+        </div>
+        <a class="btn primary" href="#/partager?type=podcast">${ICON.plus}Ajouter un podcast</a>
+      </section>`;
+  }
   return html`
-    <section class="gg-claude">
-      <div class="gg-claude-tete">
-        <p class="gg-claude-sur">${ICON.etincelle}Ton assistant, en mieux</p>
-        <h2>Pour travailler avec Claude</h2>
-        <p class="gg-claude-sous">Des skills qui s’installent en une minute, des prompts qui marchent du premier coup, et des idées pour lui confier le travail qui t’ennuie. Toi, tu gardes le plaisir.</p>
-        <nav class="gg-claude-puces" aria-label="Rubriques pour Claude">
-          ${rayonsIA.map(r => html`<a href="${r.lien}">${r.titre}<span>${r.total}</span></a>`)}
-        </nav>
+    <section class="gg-section gg-rayon gg-podcasts">
+      <div class="gg-tete">
+        <h2 class="gg-titre">Podcasts algériens<small>${pod.total}</small></h2>
+        <a class="gg-tout" href="#/?t=podcast">Tout voir${ICON.suivant}</a>
       </div>
-      ${rayonsIA.map(r => html`
-        <div class="gg-claude-rayon">
-          <div class="gg-claude-rayon-tete">
-            <div><h3>${r.titre}</h3><p>${r.sous}</p></div>
-            <a class="gg-claude-tout" href="${r.lien}">Tout voir${ICON.suivant}</a>
-          </div>
-          <div class="gg-claude-rail">${r.posts.map(p => carte(p))}</div>
-        </div>`)}
+      <nav class="gg-langues" aria-label="Langues">
+        ${['darija', 'français', 'arabe', 'kabyle'].map(l => html`<a href="#/?t=podcast&tag=${encodeURIComponent(l)}">${l.charAt(0).toUpperCase() + l.slice(1)}</a>`)}
+        ${STATIQUE ? '' : html`<a class="gg-langues-ajout" href="#/partager?type=podcast">${ICON.plus}Ajouter mon podcast</a>`}
+      </nav>
+      <div class="gg-rail">${pod.posts.map(p => carteProduit(p))}</div>
     </section>`;
 }
 
@@ -1307,6 +1332,13 @@ function rayonClaude(rayonsIA) {
 // et le reste gardent leur boîte : ils n'ont pas de photo à montrer.
 const FAMILLES_PRODUIT = new Set(['template', 'design', 'code', 'formation', 'audio', 'media', 'pdf']);
 const enBoutique = p => FAMILLES_PRODUIT.has(p.type);
+// Les produits et les podcasts ont la même carte (une affiche carrée) et la même fiche.
+const enVitrine = p => enBoutique(p) || p.type === 'podcast';
+// La langue d'un podcast, lue dans ses tags : c'est ce qu'on veut savoir d'abord.
+const LANGUES_PODCAST = { darija: 'Darija', 'français': 'Français', francais: 'Français', arabe: 'Arabe', kabyle: 'Kabyle', tamazight: 'Tamazight', anglais: 'Anglais', chaoui: 'Chaoui' };
+const langueDe = p => { const l = (p.tags || []).find(x => LANGUES_PODCAST[x]); return l ? LANGUES_PODCAST[l] : 'Podcast'; };
+// Un podcast sans image de couverture : un carré de couleur, avec son nom.
+const pochette = p => html`<span class="gg-pochette">${ICON.note}<b>${fr(p.title)}</b></span>`;
 // Une photo très haute (cadre vertical) ou très large (bande audio) est montrée entière
 // plutôt que rognée : on ne coupe pas la moitié de ce qu'on vend.
 const photoEntiere = i => { const r = (i.w || 16) / (i.h || 10); return r < 1.2 || r > 2.1; };
@@ -1321,18 +1353,20 @@ function carteProduit(p, rang = null) {
     <article class="carte gg-carte k-${p.type} ${podium ? 'podium rang-' + podium : ''}">
       <a class="gg-carte-lien" href="#/p/${p.id}">
         <span class="gg-image">${a ? html`<img src="${a.thumb}" alt="" loading="lazy" width="480" height="480">`
-          : i ? html`<img src="${i.thumb}" alt="" loading="lazy" class="contenue">` : boite(p)}</span>
-        <span class="gg-prix">${p.prix ? html`${prixLisible(p.prix)} ${p.devise || 'DA'}` : 'Offert'}</span>
+          : i ? html`<img src="${i.thumb}" alt="" loading="lazy" class="${p.type === 'podcast' ? '' : 'contenue'}">` : p.type === 'podcast' ? pochette(p) : boite(p)}</span>
+        <span class="gg-prix${p.type === 'podcast' ? ' gg-prix-podcast' : ''}">${p.type === 'podcast' ? langueDe(p) : p.prix ? html`${prixLisible(p.prix)} ${p.devise || 'DA'}` : 'Offert'}</span>
         <span class="gg-nom">${fr(p.title)}</span>
       </a>
       ${podium ? html`<span class="medaille" title="${rang}ᵉ au classement, ${p.points} points">n° ${rang}</span>` : ''}
       <span class="gg-fav">${gemButton(p, { compact: true, coeur: true })}</span>
-      <a class="gg-bouton" href="#/p/${p.id}" tabindex="-1" aria-hidden="true">${p.prix && !p.achete ? 'Acheter' : 'Télécharger'}</a>
+      <a class="gg-bouton" href="#/p/${p.id}" tabindex="-1" aria-hidden="true">${p.type === 'podcast' ? 'Écouter' : p.prix && !p.achete ? 'Acheter' : enBoutique(p) ? 'Télécharger' : p.type === 'lien' ? 'Ouvrir' : 'Voir'}</a>
     </article>`;
 }
 
 function carte(p, rang = null) {
-  if (enBoutique(p)) return carteProduit(p, rang);
+  // Le style boutique (affiche carrée) est réservé aux produits digitaux ; les drops pour
+  // Claude gardent leur carte.
+  if (enVitrine(p)) return carteProduit(p, rang);
   const podium = rang && rang <= 3 ? rang : 0;
   // « PDF » écrit sous une pastille qui dit déjà « PDF » n'apprend rien à personne,
   // et c'est ce mot en trop qui faisait passer le pied de la carte à la ligne.
@@ -1511,19 +1545,21 @@ async function feedView(q) {
   const mod = q.get('m') || '';
   const prix = ['payant', 'gratuit'].includes(q.get('prix')) ? q.get('prix') : '';
   const params = new URLSearchParams({ t, tag, q: query, s: sort, p: prem, m: mod, prix });
-  const cle = 'fil4:' + params;
+  const cle = 'fil6:' + params;
   const vu = duCache(cle);
   // Deux rayons, comme dans une boutique : les produits (grande affiche, prix, bouton) et,
   // à part, ce qui sert à travailler avec l'IA (skills, prompts…), qui garde ses cartes.
   // Une catégorie précise n'a qu'un rayon.
   const r = q.get('r') === 'produits' ? 'produits' : '';
-  const unRayon = t ? (FAMILLES_PRODUIT.has(t) ? 'produits' : 'ia') : r;
+  const surPodcast = t === 'podcast';
+  const unRayon = t ? (surPodcast || FAMILLES_PRODUIT.has(t) ? 'produits' : 'ia') : r;
+  const rayonApi = surPodcast ? '' : (unRayon || 'produits');
   // Sur l'accueil, « Meilleures ventes » montre deux rangées, puis viennent les rayons.
   const surAccueil = !t && !tag && !query && !prem && !mod && !prix && !r;
   const frais = Promise.all([
-    api('/posts?' + params + '&rayon=' + (unRayon || 'produits') + (surAccueil ? '&melange=1&limit=8' : '')),
+    api('/posts?' + params + '&rayon=' + rayonApi + (surAccueil ? '&melange=1&limit=8' : '')),
     api('/stats'), api('/top?periode=semaine'), api('/collections?limit=3'),
-    unRayon ? Promise.resolve(null) : api('/posts?' + params + '&rayon=ia&limit=8'),
+    unRayon || surAccueil ? Promise.resolve(null) : api('/posts?' + params + '&rayon=ia&limit=8'),
     surAccueil ? api('/vitrine') : Promise.resolve(null),
   ])
     .then(r => { enCache(cle, r); return r; });
@@ -1557,7 +1593,7 @@ async function feedView(q) {
     <div>
       ${rangeeCategories(t, prix)}
       ${nu ? tuilesAccueil() : ''}
-      ${nu && vitrine?.ia?.length ? rayonClaude(vitrine.ia) : ''}
+      ${nu ? rayonPodcasts(vitrine?.podcasts) : ''}
 
       <!-- L'étagère : la sélection de la semaine, posée à l'entrée. Dans une
            bibliothèque, la table des nouveautés est devant la porte — pas dans
@@ -1586,9 +1622,9 @@ async function feedView(q) {
         <div class="gg-tete">
           <h1 class="gg-titre">${nu ? 'Produits digitaux · meilleures ventes' : title}${combien ? html`<small>${combien}</small>` : ''}</h1>
           <details class="gg-choix">
-            <summary>${prix === 'payant' ? 'À vendre' : prix === 'gratuit' ? 'Offerts' : 'Tous les produits'}${ICON.chevron}</summary>
+            <summary>${prix === 'payant' ? 'À vendre' : prix === 'gratuit' ? 'Offerts' : 'Tout'}${ICON.chevron}</summary>
             <div class="gg-choix-menu">
-              <a href="${link({ prix: '' })}" class="${!prix ? 'on' : ''}">Tous les produits</a>
+              <a href="${link({ prix: '' })}" class="${!prix ? 'on' : ''}">Tout</a>
               <a href="${link({ prix: 'payant' })}" class="${prix === 'payant' ? 'on' : ''}">À vendre</a>
               <a href="${link({ prix: 'gratuit' })}" class="${prix === 'gratuit' ? 'on' : ''}">Offerts</a>
               ${stats?.gems || stats?.notes ? Object.entries(SORTS).map(([k, label]) => html`<a href="${link({ s: k })}" class="${sort === k ? 'on' : ''}">Trier : ${label}</a>`) : ''}
@@ -1622,10 +1658,10 @@ async function feedView(q) {
               ? html`<a class="btn primary" href="${S.me ? '#/partager' : '#/rejoindre'}">${ICON.etiquette}${S.me ? 'Mettre un produit en vente' : 'Rejoindre pour vendre'}</a>`
               : html`<a class="btn primary" href="${S.me ? '#/partager' : '#/rejoindre'}">${S.me ? 'New drop' : 'Rejoindre pour faire un drop'}</a>`}</div>`}
         </div>
-        ${suite ? html`<div class="plus"><button class="btn" data-action="plus" data-cible="liste-principale" data-suite="${suite}" data-params="${params}&rayon=${unRayon || 'produits'}${nu ? '&melange=1' : ''}">Voir plus<span class="muted"> · ${combien - posts.length} restants</span></button></div>` : ''}
+        ${suite ? html`<div class="plus"><button class="btn" data-action="plus" data-cible="liste-principale" data-suite="${suite}" data-params="${params}&rayon=${rayonApi}${nu ? '&melange=1' : ''}">Voir plus<span class="muted"> · ${combien - posts.length} restants</span></button></div>` : ''}
       </section>` : ''}
 
-      ${(vitrine?.rayons || []).slice(0, 2).map(rayonVitrine)}
+      ${(vitrine?.rayons || []).slice(0, 1).map(rayonVitrine)}
       ${nu ? html`<div class="gg-tout-produits"><a class="btn" href="#/?r=produits">Voir les ${stats?.byType ? Object.entries(stats.byType).filter(([k]) => FAMILLES_PRODUIT.has(k)).reduce((a, [, n]) => a + n, 0) : ''} produits digitaux${ICON.suivant}</a></div>` : ''}
 
       <!-- Le rayon de l'IA : les skills, prompts, agents et le reste gardent leurs cartes. -->
@@ -1800,10 +1836,10 @@ async function profilView(pseudo) {
 function boutonAchat(p) {
   const f = p.file;
   const telecharger = f ? html`<a class="gg-acheter" href="${f.href}" target="_blank" rel="noopener">${f.ext === 'pdf' ? 'Ouvrir le PDF' : 'Télécharger'}</a>`
-    : p.url ? html`<a class="gg-acheter" href="${p.url}" target="_blank" rel="noopener noreferrer nofollow">Ouvrir le lien</a>`
+    : p.url ? html`<a class="gg-acheter" href="${p.url}" target="_blank" rel="noopener noreferrer nofollow">${p.type === 'podcast' ? 'Écouter' : 'Ouvrir le lien'}</a>`
       : html`<a class="gg-acheter" href="#contenu" data-action="vers-contenu">Voir le contenu</a>`;
   if (!p.locked) {
-    return html`${telecharger}<p class="gg-achat-note">${p.prix ? 'Il est à toi : tu peux le retélécharger quand tu veux.' : 'Gratuit, sans compte et sans inscription.'}</p>`;
+    return html`${telecharger}<p class="gg-achat-note">${p.type === 'podcast' ? 'Il s’écoute sur sa plateforme d’origine : un clic et tu y es.' : p.prix ? 'Il est à toi : tu peux le retélécharger quand tu veux.' : 'Gratuit, sans compte et sans inscription.'}</p>`;
   }
   if (STATIQUE || !S.marche?.ouvert) {
     return html`<button class="gg-acheter" type="button" disabled>Bientôt en vente</button>
@@ -1818,14 +1854,19 @@ function boutonAchat(p) {
 function ficheProduit(p) {
   const a = p.affiche, i = p.images?.[0];
   const f = p.file || (p.has?.fichier ? { ext: p.has.fichier.ext, size: p.has.fichier.size } : null);
+  const nbFichiers = p.treeCount || p.has?.tree || 0;
   const recu = [
-    f ? `Fichier ${f.ext.toUpperCase()} · ${size(f.size)}` : p.url ? `Lien · ${domain(p.url)}` : 'Contenu à lire en ligne',
-    (p.content || p.has?.content) ? 'Mode d’emploi inclus' : '',
+    f ? `Fichier ${f.ext.toUpperCase()} · ${size(f.size)}`
+      : nbFichiers ? `Dossier · ${nbFichiers} fichier${nbFichiers > 1 ? 's' : ''}`
+        : p.url ? `Lien · ${domain(p.url)}`
+          : p.type === 'prompt' ? 'Prompt à copier' : p.type === 'idee' ? 'Idée détaillée' : 'À lire en ligne',
+    enBoutique(p) && (p.content || p.has?.content) ? 'Mode d’emploi inclus' : '',
     ...(p.has?.chemins || (p.tree || []).map(x => x.path)).slice(0, 6),
   ].filter(Boolean);
   // L'aperçu lisible du produit (la vraie page d'une facture, d'un CV…) : sur la fiche
   // d'un produit fermé, c'est la couverture ; sur un produit ouvert, sa première image.
-  const apercu = i && (i.couverture || !p.locked) ? i : null;
+  // (Seulement pour un produit : pour un skill ou un prompt, le contenu est déjà sur la page.)
+  const apercu = enBoutique(p) && i && (i.couverture || !p.locked) ? i : null;
   return html`
     <nav class="gg-fil" aria-label="Fil d’Ariane"><a href="#/">Accueil</a>${ICON.suivant}<a href="#/?t=${p.type}">${TYPES[p.type]?.plural || p.type}</a>${ICON.suivant}<span>${fr(p.title)}</span></nav>
     ${p.status === 'pending' ? html`<div class="notice">En attente de validation. Toi seul(e) vois ce drop pour l’instant.</div>` : ''}
@@ -1833,35 +1874,38 @@ function ficheProduit(p) {
     <div class="gg-fiche">
       <div class="gg-fiche-image">
         ${a ? html`<a href="${a.src}" target="_blank" rel="noopener"><img src="${a.thumb}" width="400" height="400" alt="${p.title}"></a>`
-          : i ? html`<a href="${i.src}" target="_blank" rel="noopener"><img src="${i.src}" alt="${p.title}" class="contenue"></a>`
-            : html`<div class="pack-hero k-${p.type}" aria-hidden="true">${boite(p)}</div>`}
+          : i ? html`<a href="${i.src}" target="_blank" rel="noopener"><img src="${i.src}" alt="${p.title}" class="${p.type === 'podcast' ? '' : 'contenue'}"></a>`
+            : p.type === 'podcast' ? pochette(p) : html`<div class="pack-hero k-${p.type}" aria-hidden="true">${boite(p)}</div>`}
       </div>
       <div class="gg-fiche-centre">
         <h1>${fr(p.title)}</h1>
         <div class="gg-note">
           ${p.starsCount ? html`<span>★ ${String(p.stars).replace('.', ',')}</span><span>·</span><span>${p.starsCount} note${p.starsCount > 1 ? 's' : ''}</span><span>·</span>` : ''}
-          <span>${p.commentsCount ? `${p.commentsCount} avis` : 'Nouveau'}</span>
+          ${p.commentsCount ? html`<span>${p.commentsCount} avis</span>` : ''}
           <span class="gg-note-fav">${gemButton(p, { coeur: true })}</span>
         </div>
         <div class="gg-fiche-achat-mobile">
-          <div class="gg-achat-prix">${p.prix ? html`${prixLisible(p.prix)} ${p.devise || 'DA'}` : 'Offert'}</div>
+          <div class="gg-achat-prix">${p.type === 'podcast' ? 'À écouter' : p.prix ? html`${prixLisible(p.prix)} ${p.devise || 'DA'}` : 'Offert'}</div>
         </div>
         <div class="gg-options">
-          <div class="gg-options-titre">Ce que tu reçois<span>*</span></div>
+          <div class="gg-options-titre">${p.type === 'podcast' ? 'Où l’écouter' : 'Ce que tu reçois'}</div>
           <div class="gg-puces">${recu.map((x, k) => html`<span class="gg-puce${k === 0 ? ' on' : ''}">${x}</span>`)}</div>
         </div>
         <div class="gg-asavoir">
           <p class="gg-asavoir-titre">${ICON.infoRond}À savoir</p>
-          <p>${p.locked
-            ? 'Le paiement se fait par versement. Dès qu’il est vérifié, le fichier s’ouvre ici et dans « Mes achats », et tu peux le retélécharger quand tu veux.'
-            : 'Ce produit est offert : le téléchargement démarre tout de suite, sans compte. Chaque produit est relu par makers.si avant d’être publié.'}</p>
+          <p>${fr(p.locked
+            ? 'Le paiement se fait par versement. Dès qu’il est vérifié, le contenu s’ouvre ici et dans « Mes achats », et tu le retrouves quand tu veux.'
+            : p.type === 'podcast' ? 'Ce podcast s’écoute sur sa plateforme d’origine. makers.si le range, le montre et l’envoie vers elle ; il est relu avant d’être publié.'
+            : p.type === 'lien' ? 'Un lien vers un autre site, choisi et relu par makers.si. Il s’ouvre dans un nouvel onglet.'
+              : enBoutique(p) ? 'Ce produit est offert : le téléchargement démarre tout de suite, sans compte. Chaque produit est relu par makers.si avant d’être publié.'
+                : 'Offert : tout est sur cette page, prêt à copier. Sans compte et sans inscription.')}</p>
         </div>
         <section class="gg-apropos" id="contenu">
-          <h2>À propos du produit</h2>
+          <h2>${p.type === 'podcast' ? 'À propos du podcast' : 'À propos du produit'}</h2>
           <div class="gg-apropos-corps">
             <p class="lead">${fr(p.description)}</p>
-            ${apercu ? html`<figure class="gg-apercu"><a href="${apercu.src}" target="_blank" rel="noopener"><img src="${apercu.src}" alt="Aperçu : ${p.title}" loading="lazy"></a><figcaption>Aperçu du produit</figcaption></figure>` : ''}
-            ${postBody(p, { fiche: true })}
+            ${apercu ? html`<figure class="gg-apercu${apercu.couverture && !apercu.vitrine ? ' petite' : ''}"><a href="${apercu.src}" target="_blank" rel="noopener"><img src="${apercu.src}" alt="Aperçu : ${p.title}" loading="lazy"></a><figcaption>Aperçu du produit</figcaption></figure>` : ''}
+            ${postBody(p, { fiche: true, howto: true })}
             ${p.tags.length ? html`<div class="fiche-tags">${p.tags.map(tagLink)}</div>` : ''}
           </div>
         </section>
@@ -1869,7 +1913,7 @@ function ficheProduit(p) {
       </div>
       <aside class="gg-achat">
         <div class="gg-achat-carte">
-          <div class="gg-achat-prix">${p.prix ? html`${prixLisible(p.prix)} ${p.devise || 'DA'}` : 'Offert'}</div>
+          <div class="gg-achat-prix">${p.type === 'podcast' ? 'À écouter' : p.prix ? html`${prixLisible(p.prix)} ${p.devise || 'DA'}` : 'Offert'}</div>
           <div class="gg-vendeur">${auteurLien(p)}<span>· ${TYPES[p.type]?.label || p.type}</span></div>
           ${boutonAchat(p)}
           <details class="gg-securite"><summary>${ICON.bouclier}Chaque produit est relu avant d’être publié${ICON.chevron}</summary>
@@ -1877,7 +1921,23 @@ function ficheProduit(p) {
           </details>
         </div>
       </aside>
-    </div>`;
+    </div>
+    <section class="gg-section gg-rayon gg-memes" data-memes="${p.id}" hidden></section>`;
+}
+// Sous une fiche, d'autres drops du même rayon : la page ne se termine plus en impasse.
+async function memesRayon(p) {
+  const place = document.querySelector(`[data-memes="${p.id}"]`);
+  if (!place) return;
+  try {
+    const { posts } = await api(`/posts?t=${p.type}&limit=7`);
+    const autres = posts.filter(x => x.id !== p.id).slice(0, 6);
+    retiens(autres);
+    if (autres.length < 2) return;
+    place.innerHTML = html`
+      <div class="gg-tete"><h2 class="gg-titre">Dans le même rayon</h2><a class="gg-tout" href="#/?t=${p.type}">Tout voir${ICON.suivant}</a></div>
+      <div class="gg-rail">${autres.map(x => carteProduit(x))}</div>`.s;
+    place.hidden = false;
+  } catch { /* hors ligne : la fiche reste complète sans ce rayon */ }
 }
 
 async function postView(id) {
@@ -1895,14 +1955,15 @@ async function postView(id) {
   const y = window.scrollY;
   dessinePost(p, reponses);
   if (deja) window.scrollTo(0, y);
+  if (enVitrine(p)) memesRayon(p);
 }
 
 function dessinePost(p, reponses) {
   document.title = p.title + ' – makers.si';
   render(html`
-    <div class="narrow post k-${p.type}${enBoutique(p) ? ' fiche' : ''}">
+    <div class="narrow post k-${p.type}${enVitrine(p) ? ' fiche' : ''}">
       <a class="back" href="#/">← Tous les drops</a>
-      ${enBoutique(p) ? ficheProduit(p) : html`
+      ${enVitrine(p) ? ficheProduit(p) : html`
       ${p.images?.[0]?.couverture
         // Un produit en vente montre son aperçu à plat et en grand, avant tout le reste :
         // c'est ce que l'acheteur veut voir. Collé sur la face d'une boîte, il devenait
@@ -2119,7 +2180,9 @@ function applyType(type) {
     // `select` était oublié ici : un champ caché continuait d'être envoyé.
     $$('input, textarea, select', row).forEach(i => { i.disabled = !on; });
   });
-  $('#l-url').innerHTML = type === 'lien' ? 'Le lien' : 'Lien <span class="muted">(facultatif)</span>';
+  $('#l-url').innerHTML = type === 'lien' ? 'Le lien' : type === 'podcast' ? 'Le lien pour l’écouter' : 'Lien <span class="muted">(facultatif)</span>';
+  $('#h-url').textContent = type === 'podcast' ? 'YouTube, Spotify, Apple Podcasts, Deezer… là où on peut l’écouter. Mets la langue (darija, français, arabe, kabyle) dans les tags.'
+    : 'Pour une vidéo : héberge-la (YouTube, Drive, Vimeo) et colle le lien ici.';
   $('#s-url').required = type === 'lien';
   $('#s-title').placeholder = t.titleEx;
   $('#s-desc').placeholder = t.descEx;
@@ -2295,17 +2358,17 @@ function helpView() {
       <h1 class="page-title">Comment ça marche</h1>
       <p class="page-sub">Une minute pour tout comprendre.</p>
       <ol class="guide">
-        <li><b>Cherche.</b> Tape un mot dans la barre en haut (« sous-titres », « git », « musique ») ou choisis une catégorie à gauche. Tu n’as pas besoin de compte pour lire.</li>
-        <li><b>Utilise.</b> Sur un skill ou une technique, clique « Copier ». Sur un PDF, clique « Ouvrir ». Sur un lien, il s’ouvre dans un nouvel onglet.</li>
-        <li><b>Récompense ce qui t’a servi.</b> La gemme à gauche de chaque drop le fait remonter dans le classement. Tu en reçois quelques-unes par semaine : donne-les à ce qui le mérite vraiment. Les étoiles, de 1 à 5, disent la qualité et ne coûtent rien.</li>
-        <li><b>Drop.</b> Crée ton compte, clique « New drop », choisis ce que tu apportes et remplis le formulaire. Il est relu puis publié.</li>
+        <li>${raw(fr('<b>Cherche.</b> Tape un mot dans la barre en haut (« sous-titres », « git », « musique »), ou ouvre le Catalogue : un bouton en haut sur ordinateur, un onglet en bas sur téléphone. Tu n’as pas besoin de compte pour regarder.'))}</li>
+        <li>${raw(fr('<b>Utilise.</b> Sur un skill ou un prompt, clique « Copier ». Sur un produit offert, clique « Télécharger ». Un produit à vendre s’ouvre après l’achat, un lien dans un nouvel onglet.'))}</li>
+        <li>${raw(fr('<b>Dis ce qui t’a plu.</b> Le cœur « J’aime », en haut à droite de chaque affiche et sur chaque fiche, fait remonter ce qui sert vraiment. Tu en as quelques-uns par semaine : garde-les pour ce qui le mérite.'))}</li>
+        <li>${raw(fr('<b>Drop.</b> Crée ton compte, clique « New drop », choisis ce que tu apportes et remplis le formulaire. Il est relu puis publié.'))}</li>
       </ol>
       <div class="post-actions"><a class="btn primary" href="${S.me ? '#/partager' : '#/rejoindre'}">${S.me ? 'New drop' : 'Créer mon compte'}</a><a class="btn" href="#/">Voir la bibliothèque</a></div>
 
       <h2 class="faq-title">Questions fréquentes</h2>
       <details class="faq"><summary>Je dois créer un compte pour lire ?</summary><p>Non. Tout le contenu public est lisible sans compte. Le compte sert à partager, à donner des gemmes et des étoiles, et à demander l’accès à l’espace privé.</p></details>
       <details class="faq"><summary>Qui peut répondre sous un drop ?</summary><p>N’importe quel membre connecté. Contrairement aux drops, une réponse n’est pas relue avant d’apparaître : elle s’affiche tout de suite, signée de ton pseudo. Tu peux supprimer les tiennes à tout moment, et l’admin peut supprimer n’importe laquelle. Si une réponse pose problème, signale le drop : le fil est relu avec lui.</p></details>
-      <details class="faq"><summary>C’est quoi les gemmes et les étoiles ?</summary><p>Les étoiles notent la qualité, de 1 à 5, et ne coûtent rien. Les gemmes sont rares : tu en reçois quelques-unes par semaine et tu en donnes au maximum une par drop. On ne peut ni gemmer ni noter son propre drop.</p></details>
+      <details class="faq"><summary>C’est quoi le cœur « J’aime » ?</summary><p>${fr('C’est la seule façon de dire qu’un drop t’a servi. Les cœurs sont rares : tu en reçois quelques-uns par semaine, et tu en donnes au maximum un par drop. On ne peut pas aimer son propre drop.')}</p></details>
       <details class="faq"><summary>Comment marche le Top 5 ?</summary><p>Chaque drop a des points : une gemme vaut 10 points, et chaque étoile reçue en vaut 2 (cinq étoiles d’une personne = 10 points). Le <a href="#/top">Top 5</a> existe en trois versions : la semaine et le mois comptent les drops publiés sur cette période, « depuis le début » compte tout.</p></details>
       <details class="faq"><summary>Comment marche un sondage ?</summary><p>Celui qui le crée écrit la question en titre et 2 à 6 réponses. Chaque membre vote une fois et peut changer d’avis ; cliquer de nouveau sa réponse retire le vote. Les résultats s’affichent une fois qu’on a voté.</p></details>
       <details class="faq"><summary>C’est quoi l’espace privé ?</summary><p>Une section à part, marquée d’un cadenas, qui contient des drops réservés. Tout le monde voit le sujet, mais le contenu demande un accès. Aujourd’hui il se donne à la main : écris-nous pour le demander.</p></details>
@@ -2317,6 +2380,7 @@ function helpView() {
       <details class="faq"><summary>Je peux vendre un skill que j’ai écrit ?</summary><p>Oui. Mets un prix dans le formulaire de drop : le <b>contenu</b> ne s’ouvre alors qu’après l’achat, mais le titre, la description et les tags restent publics — sinon personne ne saurait ce qu’il achète. Ton drop passe la même relecture que les autres, et l’équipe peut refuser une vente comme elle refuse un contenu. La plateforme retient ${S.marche?.commission ?? 5} % sur chaque vente, le reste te revient. Tu suis tout dans <a href="#/mes-ventes">Mes ventes</a>, et c'est là aussi que tu indiques <b>où être payé</b> (CCP ou BaridiMob) : sans ça, ce qui t'est dû ne peut pas t'être reversé. Ces coordonnées ne sont visibles que de toi et de l'équipe.</p></details>
       <details class="faq"><summary>Comment se passe un achat ?</summary><p>Tu cliques « Acheter » : ça enregistre une commande, ça ne prend pas d’argent. Tu arrives alors sur <a href="#/mes-achats">Mes achats</a>, qui te donne trois étapes : <b>1.</b> envoie le montant au CCP ou au compte BaridiMob indiqué ; <b>2.</b> écris ta <b>référence de commande</b> (elle commence par MK-) dans le motif du versement ; <b>3.</b> envoie la capture du versement, avec ta référence, au contact indiqué. Dès que le versement est vérifié, le contenu s’ouvre et la cloche, en haut, te prévient. Tu retrouves tout ça à tout moment dans Mes achats.</p></details>
       <details class="faq"><summary>Pourquoi une vérification à l’inscription ?</summary><p>Pour bloquer les robots qui créent des comptes en masse. Elle se fait toute seule en une seconde, il n’y a pas d’image à déchiffrer, et aucun service extérieur n’est appelé.</p></details>
+      <details class="faq"><summary>Comment ajouter mon podcast ?</summary><p>Crée ton compte, clique « New drop », choisis « Podcast », puis colle le lien où on l’écoute (YouTube, Spotify, Apple Podcasts…). Ajoute l’image de couverture, et mets la langue dans les tags : <b>darija</b>, <b>français</b>, <b>arabe</b> ou <b>kabyle</b>, pour qu’on le trouve par langue. On ne garde pas les épisodes : makers.si montre ton podcast et envoie les auditeurs là où il est. Il est relu, puis publié.</p></details>
       <details class="faq"><summary>Comment partager une vidéo ?</summary><p>On n’héberge pas de vidéo : la bibliothèque garde les skills, les prompts, les idées et les PDF. Mets ta vidéo sur YouTube, Drive ou Vimeo, puis fais un drop de type « Lien » : le nom de la vidéo en titre, son adresse dans le lien.</p></details>
       <details class="faq"><summary>Comment utiliser un skill ?</summary><p>${HOWTO}</p></details>
       <details class="faq"><summary>Pourquoi mon drop n’apparaît pas ?</summary><p>Chaque drop est relu avant d’être publié. Tu vois son statut dans « Mes drops » : en attente, publié ou refusé (avec le motif).</p></details>
@@ -3026,7 +3090,8 @@ document.addEventListener('click', async (e) => {
         // On repart du nombre de rangs déjà affichés, pas du nombre de partages : les épingles
         // et les places payées n'en portent pas, et décaleraient toute la numérotation.
         let rang = $$('.rang, .rang-n, .medaille').length;
-        liste.insertAdjacentHTML('beforeend', posts.map(p => item(p, classe && !p.pinned && !p.promo && p.points > 0 ? ++rang : null).s).join(''));
+        const fabrique = liste.classList.contains('gg-grille') ? carte : item;
+        liste.insertAdjacentHTML('beforeend', posts.map(p => fabrique(p, classe && !p.pinned && !p.promo && p.points > 0 ? ++rang : null).s).join(''));
         applyBars(liste);
         if (suite) {
           el.dataset.suite = suite;
@@ -3398,7 +3463,7 @@ window.makers = {
 // sur la page d'accueil, ses données partent en même temps que /api/me. C'est un
 // aller-retour entier de gagné avant le premier affichage.
 if ((location.hash || '#/') === '#/') {
-  prechauffer(['/posts?t=&tag=&q=&s=top&p=&m=&prix=&rayon=produits&melange=1&limit=8', '/stats', '/top?periode=semaine', '/collections?limit=3', '/posts?t=&tag=&q=&s=top&p=&m=&prix=&rayon=ia&limit=8', '/vitrine']);
+  prechauffer(['/posts?t=&tag=&q=&s=top&p=&m=&prix=&rayon=produits&melange=1&limit=8', '/stats', '/top?periode=semaine', '/collections?limit=3', '/vitrine']);
 }
 // Les pages publiques s'affichent sans attendre de savoir qui est connecté : /api/me
 // part en même temps, et la page n'est redessinée que si sa réponse change quelque

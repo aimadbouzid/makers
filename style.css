@@ -3053,3 +3053,90 @@ img.img-absente { visibility: hidden; }
 /* Cartes IA un peu plus étroites : on en voit davantage sur la largeur. */
 .gg-claude-rail { grid-auto-columns: 230px; }
 @media (max-width: 600px) { .gg-claude-rail { grid-auto-columns: 58%; gap: 10px; } }
+
+/* === Pages intérieures, deuxième passe (22 novembre 2026) ===================================
+   1. Une seule couleur d'action, le violet de la charte : boutons, liens, sélection, focus. */
+:root, :root[data-theme="papier"] {
+  --brand: #6d28d9; --accent: #6d28d9; --accent-plein: #7c3aed; --accent-emphasis: #5b21b6;
+  --accent-subtle: rgb(124 58 237 / .12); --accent-ink: #ffffff;
+}
+.accueil-fond::before { background: radial-gradient(closest-side, rgb(124 58 237 / .18), transparent); }
+
+/* 2. Les cartes posées dans le bloc Claude : même forme qu'ailleurs, texte clair sur le fond
+   sombre, et la largeur des rayons de la boutique. */
+.gg-claude .gg-carte { background: transparent; }
+.gg-claude .gg-prix, .gg-claude .gg-nom { color: #fff; }
+.gg-claude .gg-image { background: rgb(255 255 255 / .06); }
+.gg-claude-rail { grid-auto-columns: calc((100% - 7 * 16px) / 8); gap: 16px; }
+@media (max-width: 1280px) { .gg-claude-rail { grid-auto-columns: calc((100% - 6 * 16px) / 7); } }
+@media (max-width: 1100px) { .gg-claude-rail { grid-auto-columns: calc((100% - 5 * 16px) / 6); } }
+@media (max-width: 900px) { .gg-claude-rail { grid-auto-columns: calc((100% - 4 * 16px) / 5); } }
+@media (max-width: 760px) { .gg-claude-rail { grid-auto-columns: calc((100% - 3 * 10px) / 4.3); gap: 10px; } }
+@media (max-width: 600px) { .gg-claude-rail { grid-auto-columns: calc((100% - 2 * 8px) / 3.25); gap: 8px; } }
+.gg-claude-tout { color: #fff; }
+.gg-claude-tout:hover { color: #ddd6fe; }
+.gg-claude-puces a:hover { background: var(--gg-vert); border-color: var(--gg-vert); }
+
+/* 3. Un seul « J'aime » : le cœur en haut de la fiche. La gemme et les étoiles du bas
+   faisaient doublon. */
+.post.fiche .post-actions { display: none; }
+.gg-note-fav .vote { gap: 6px; }
+.gg-note-fav .vote.on .ico { fill: #e11d48; stroke: #e11d48; }
+
+/* 4. L'aperçu d'un produit sans grande image reste à sa vraie taille : agrandi, il était flou. */
+.gg-apercu.petite { max-width: 320px; }
+
+/* 5. « Dans le même rayon », sous la fiche. */
+.gg-memes { margin-top: 44px; }
+.post.fiche .gg-memes { max-width: none; }
+
+/* 6. Le Catalogue (le tiroir) : de grandes lignes faciles à toucher, une pastille de
+   couleur par rubrique, comme la rangée de catégories de l'accueil. */
+.rail { width: 320px; padding: 22px 14px 28px; gap: 18px; }
+.rail .cote { font: 700 12px var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--gg-gris); padding: 0 10px 8px; }
+.rail a, .rail .rail-btn { min-height: 44px; padding: 8px 10px; gap: 12px; border-radius: 12px; font: 500 15px var(--font); color: var(--gg-ink); }
+.rail a .ico { width: 28px; height: 28px; padding: 6px; border-radius: 8px; background: var(--k, var(--gg-fond)); color: #fff; flex: none; }
+.rail a:not([class*="k-"]) .ico { color: var(--gg-ink); }
+.rail a.on { background: var(--accent-subtle); color: var(--accent); font-weight: 600; }
+.rail a span:last-child { color: var(--gg-gris); font-size: 13px; }
+.rail-bas p { font-size: 12.5px; }
+.k-lien { --k: var(--k-lien); } .k-idee { --k: var(--k-idee); }
+
+/* Les drops pour Claude ont retrouvé leurs cartes d'avant : dans le bloc Claude, chaque
+   carte reprend sa largeur (230 px, 58 % de l'écran sur téléphone). */
+.gg-claude-rail { grid-auto-columns: 230px; gap: 14px; }
+@media (max-width: 600px) { .gg-claude-rail { grid-auto-columns: 58%; gap: 10px; } }
+
+/* === Les podcasts algériens (novembre 2026) ================================================ */
+.k-podcast { --k: #db2777; }
+.gg-prix-podcast { font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--k); }
+/* Un podcast sans couverture : un carré de couleur avec son nom. */
+.gg-pochette { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 12px;
+  background: linear-gradient(135deg, #be185d, #6d28d9); color: #fff; }
+.gg-pochette .ico { width: 28px; height: 28px; opacity: .9; }
+.gg-pochette b { font: 800 clamp(13px, 2.2vw, 20px)/1.1 var(--font); letter-spacing: -.02em;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.gg-fiche-image .gg-pochette { position: static; width: 140px; height: 140px; border-radius: 20px; }
+@media (max-width: 760px) { .gg-fiche-image .gg-pochette { width: 120px; height: 120px; margin: 0 auto; } }
+/* L'invitation, tant qu'il n'y a pas de podcast. */
+.gg-podcast-appel { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 22px 0 8px; padding: 26px 30px;
+  border-radius: 24px; color: #fff; background: radial-gradient(120% 160% at 0% 0%, #be185d 0%, #6d28d9 70%, #4c1d95 100%); }
+.gg-podcast-sur { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 8px; font: 600 13px var(--font); letter-spacing: .06em; text-transform: uppercase; opacity: .9; }
+.gg-podcast-sur .ico { width: 16px; height: 16px; }
+.gg-podcast-appel h2 { margin: 0 0 8px; font: 700 26px/32px var(--font); letter-spacing: -.02em; }
+.gg-podcast-appel p { margin: 0; max-width: 620px; font: 400 15px/23px var(--font); opacity: .92; }
+.gg-podcast-appel .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 46px; padding: 0 22px; border-radius: 14px;
+  background: #fff; color: #4c1d95; font: 700 15px var(--font); box-shadow: none; }
+.gg-podcast-appel .btn .ico { width: 16px; height: 16px; }
+@media (max-width: 700px) {
+  .gg-podcast-appel { flex-direction: column; align-items: flex-start; gap: 16px; padding: 22px 20px; margin: 16px -4px 4px; }
+  .gg-podcast-appel h2 { font-size: 21px; line-height: 27px; }
+  .gg-podcast-appel p { font-size: 14px; line-height: 21px; }
+}
+/* Les langues, au-dessus de la rangée de podcasts. */
+.gg-langues { display: flex; flex-wrap: wrap; gap: 8px; margin: -6px 0 16px; }
+.gg-langues a { padding: 7px 14px; border-radius: 999px; background: var(--gg-fond); color: var(--gg-ink); text-decoration: none; font: 500 14px var(--font); }
+.gg-langues a:hover { background: var(--accent-subtle); color: var(--accent); }
+.gg-langues .gg-langues-ajout { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; background: var(--gg-vert); color: #fff; }
+.gg-langues .gg-langues-ajout:hover { background: var(--gg-vert-fort); color: #fff; }
+.gg-langues .gg-langues-ajout .ico { width: 14px; height: 14px; }
