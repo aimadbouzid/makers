@@ -380,6 +380,11 @@ async function apiStatique(chemin, method) {
   // Le profil est recalculé à partir des partages : la copie consultable ne contient
   // aucune fiche de membre (ni email, ni date d'inscription), seulement des pseudos
   // déjà publics parce qu'ils sont signés au bas de chaque partage.
+  if (base === '/makers') {
+    const par = new Map();
+    for (const p of ouverts) { const k = p.authorLink || p.author; if (!k) continue; if (!par.has(k)) par.set(k, []); par.get(k).push(p); }
+    return { makers: [...par].map(([pseudo, ps]) => resumeMaker(pseudo, ps)).sort((a, b) => b.posts - a.posts || a.pseudo.localeCompare(b.pseudo)) };
+  }
   const unMembre = base.match(/^\/membres\/(.+)$/);
   if (unMembre) {
     const cherche = decodeURIComponent(unMembre[1]).toLowerCase();
@@ -689,7 +694,8 @@ function railHTML(stats, path, q) {
       </section>` : ''}
 
     <section>
-      <h3 class="cote">Parcours</h3>
+      <h3 class="cote">Communauté</h3>
+      <a href="#/makers" class="${path === '/makers' ? 'on' : ''}">${ICON.perso}Les makers</a>
       <a href="#/collections" class="${path === '/collections' || path.startsWith('/c/') ? 'on' : ''}">
         ${ICON.lignes}Collections ${compte(stats?.collections)}</a>
       <!-- Le Top ne s'affiche que s'il a quelque chose à classer. Tant que personne
@@ -862,6 +868,18 @@ const sponsoBadge = p => (p.promo
 // Un partage en vente le dit partout où il apparaît : le prix fait partie de ce qu'on
 // regarde pour décider d'ouvrir, au même titre que le titre.
 // « 2500 » se lit mal, « 2 500 » se lit d'un coup : l'espace fine des milliers.
+// Le résumé d'un maker pour l'annuaire (même forme que posts.makers() côté serveur).
+function resumeMaker(pseudo, ps) {
+  const triees = ps.slice().sort((a, b) => b.points - a.points);
+  return {
+    pseudo, depuis: null, posts: ps.length,
+    produits: ps.filter(p => FAMILLES_PRODUIT.has(p.type)).length,
+    podcasts: ps.filter(p => p.type === 'podcast').length,
+    vendeur: ps.some(p => p.prix > 0),
+    gems: ps.reduce((a, p) => a + (p.gems || 0), 0),
+    apercus: triees.map(p => p.affiche?.thumb || p.images?.[0]?.thumb).filter(Boolean).slice(0, 3),
+  };
+}
 const prixLisible = n => Number(n).toLocaleString('fr-FR');
 const prixBadge = p => (p.prix
   ? html`<span class="pin vente" title="Le contenu de ce drop s’achète">${prixLisible(p.prix)} ${p.devise || ''}</span>`
@@ -1297,6 +1315,57 @@ function rayonVitrine(r) {
       <div class="gg-rail">${r.posts.map(p => carteProduit(p))}</div>
     </section>`;
 }
+// Le bandeau de l'accueil qui mène vers la communauté.
+function bandeauMakers() {
+  return html`
+    <section class="gg-communaute">
+      <div>
+        <h2>Une base pour les makers algériens</h2>
+        <p>Des créateurs qui vendent leurs produits, des podcasteurs, des gens qui apprennent ensemble. Ouvre ton profil, publie, et fais-toi trouver.</p>
+      </div>
+      <div class="gg-communaute-actions">
+        <a class="btn primary" href="#/makers">Voir les makers</a>
+        ${STATIQUE ? '' : html`<a class="btn" href="${S.me ? '#/partager' : '#/rejoindre'}">${S.me ? 'New drop' : 'Rejoindre'}</a>`}
+      </div>
+    </section>`;
+}
+
+// L'annuaire : qui vend, qui fait un podcast, qui publie. Chaque maker mène à son profil.
+async function makersView(q) {
+  document.title = 'Les makers – makers.si';
+  const role = ['vendeurs', 'podcasteurs'].includes(q.get('role')) ? q.get('role') : '';
+  let liste = [];
+  try { liste = (await api('/makers')).makers || []; } catch { liste = []; }
+  const vus = liste.filter(m => (role === 'vendeurs' ? m.vendeur : role === 'podcasteurs' ? m.podcasts > 0 : true));
+  const s = (n, un, pl = un + 's') => `${n} ${n > 1 ? pl : un}`;
+  const onglet = (cle, nom) => html`<a href="#/makers${cle ? '?role=' + cle : ''}" class="${role === cle ? 'on' : ''}">${nom}</a>`;
+  render(html`
+    <div class="makers-page">
+      <h1 class="page-title">Les makers</h1>
+      <p class="page-sub">Celles et ceux qui vendent, publient et font des podcasts sur makers.si.</p>
+      <nav class="gg-langues" aria-label="Filtrer">${onglet('', 'Tous')}${onglet('vendeurs', 'Vendeurs')}${onglet('podcasteurs', 'Podcasteurs')}</nav>
+      ${vus.length ? html`<div class="makers-grille">${vus.map(m => html`
+        <a class="maker-carte" href="#/membre/${encodeURIComponent(m.pseudo)}">
+          <span class="maker-tete">
+            <span class="rond maker-rond" data-teinte="${empreinte(m.pseudo) % 10}" aria-hidden="true">${m.pseudo.slice(0, 1).toUpperCase()}</span>
+            <span class="maker-id"><b>@${m.pseudo}</b>
+              <span class="roles">${m.vendeur ? html`<i>Vendeur</i>` : ''}${m.podcasts ? html`<i>Podcasteur</i>` : ''}${!m.vendeur && !m.podcasts ? html`<i>Créateur</i>` : ''}</span></span>
+          </span>
+          <span class="maker-chiffres">${[m.produits ? s(m.produits, 'produit') : '', m.podcasts ? s(m.podcasts, 'podcast') : '', m.posts - m.produits - m.podcasts > 0 ? s(m.posts - m.produits - m.podcasts, 'autre drop') : ''].filter(Boolean).join(' · ')}</span>
+          <span class="maker-apercus">${m.apercus.map(src => html`<img src="${src}" alt="" loading="lazy" width="120" height="120">`)}</span>
+        </a>`)}</div>`
+        : html`<div class="empty">Personne ne correspond pour l’instant.<br>Sois le ou la première.</div>`}
+      <section class="makers-appel">
+        <h2>Toi aussi, rejoins les makers</h2>
+        <p>Vends tes produits, lance ton podcast, fais-toi connaître : un profil public avec tout ce que tu publies, relu avant d’être mis en ligne.</p>
+        ${STATIQUE ? '' : html`<div class="makers-appel-actions">
+          <a class="btn primary" href="${S.me ? '#/partager' : '#/rejoindre'}">${S.me ? 'New drop' : 'Créer mon compte'}</a>
+          <a class="btn" href="#/partager?type=podcast">Lancer mon podcast</a>
+        </div>`}
+      </section>
+    </div>`);
+}
+
 // Le rayon des podcasts algériens, en tête de l'accueil. Tant qu'il n'y en a aucun, la page
 // ne fait pas semblant : elle invite à ajouter le premier.
 function rayonPodcasts(pod) {
@@ -1663,6 +1732,7 @@ async function feedView(q) {
 
       ${(vitrine?.rayons || []).slice(0, 1).map(rayonVitrine)}
       ${nu ? html`<div class="gg-tout-produits"><a class="btn" href="#/?r=produits">Voir les ${stats?.byType ? Object.entries(stats.byType).filter(([k]) => FAMILLES_PRODUIT.has(k)).reduce((a, [, n]) => a + n, 0) : ''} produits digitaux${ICON.suivant}</a></div>` : ''}
+      ${nu ? bandeauMakers() : ''}
 
       <!-- Le rayon de l'IA : les skills, prompts, agents et le reste gardent leurs cartes. -->
       ${!nu && listeIA?.posts?.length ? html`
@@ -1802,6 +1872,10 @@ async function profilView(pseudo) {
           <h1>@${profil.pseudo}</h1>
           <p class="muted">${mois ? `Membre depuis ${mois}` : 'Membre de la communauté'}${
             profil.premium ? html` · ${ICON.lock}${pluriel(profil.premium, 'drop')} dans l’espace privé` : ''}</p>
+          ${(() => {
+            const vend = posts.some(p => p.prix > 0), pod = posts.some(p => p.type === 'podcast');
+            return vend || pod ? html`<p class="roles">${vend ? html`<i>Vendeur</i>` : ''}${pod ? html`<i>Podcasteur</i>` : ''}</p>` : '';
+          })()}
         </div>
         ${moi && !STATIQUE ? html`<a class="btn ghost" href="#/mes-partages">Gérer mes drops</a>` : ''}
       </header>
@@ -1822,8 +1896,12 @@ async function profilView(pseudo) {
         <div class="coll-liste">${data.collections.map(collCarte)}</div>` : ''}
 
       ${posts.length ? html`
-        <h2 class="profil-titre">${profil.posts > 1 ? 'Ses drops' : 'Son drop'}<small>le mieux élu d’abord</small></h2>
-        <div class="${vueFil === 'cartes' ? 'grille' : 'list'}">${posts.map(p => item(p))}</div>`
+        ${[['Ses produits', posts.filter(enBoutique)], ['Ses podcasts', posts.filter(p => p.type === 'podcast')]]
+          .filter(([, l]) => l.length)
+          .map(([titre, l]) => html`<h2 class="profil-titre">${titre}<small>${l.length}</small></h2><div class="gg-grille">${l.map(p => carteProduit(p))}</div>`)}
+        ${posts.some(p => !enVitrine(p)) ? html`
+          <h2 class="profil-titre">${posts.some(enVitrine) ? 'Ses autres drops' : (profil.posts > 1 ? 'Ses drops' : 'Son drop')}<small>le mieux élu d’abord</small></h2>
+          <div class="${vueFil === 'cartes' ? 'grille' : 'list'}">${posts.filter(p => !enVitrine(p)).map(p => item(p))}</div>` : ''}`
         : html`<div class="empty">${moi
             ? html`Tu n’as encore rien de publié.<br><a class="btn primary" href="#/partager">New drop</a>`
             : 'Rien de publié pour l’instant.'}</div>`}
@@ -2952,6 +3030,7 @@ async function route() {
     else if (path === '/compte') accountView();
     else if (LEGAL.includes(path.slice(1))) await legalView(path.slice(1));
     else if (path === '/bienvenue') welcomeView();
+    else if (path === '/makers') await makersView(q);
     else if (path === '/collections') await collectionsView();
     else if (path.startsWith('/c/')) await collectionView(path.slice(3));
     else if (path === '/collection') composerView(null);

@@ -3140,3 +3140,33 @@ img.img-absente { visibility: hidden; }
 .gg-langues .gg-langues-ajout { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; background: var(--gg-vert); color: #fff; }
 .gg-langues .gg-langues-ajout:hover { background: var(--gg-vert-fort); color: #fff; }
 .gg-langues .gg-langues-ajout .ico { width: 14px; height: 14px; }
+
+/* === La communauté : les makers (novembre 2026) ========================================== */
+.roles { display: inline-flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.roles i { font: 600 12px var(--font); font-style: normal; padding: 3px 10px; border-radius: 999px; background: var(--accent-subtle); color: var(--accent); }
+.profil-nom .roles { margin-top: 6px; }
+.narrow.profil { max-width: 960px; }
+.profil .gg-grille { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 22px 14px; margin-bottom: 10px; }
+.makers-page { max-width: 1100px; }
+.makers-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; margin-top: 4px; }
+.maker-carte { display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 20px; background: #fff; text-decoration: none; color: var(--gg-ink);
+  box-shadow: 0 0 0 1px var(--line), 0 6px 20px -14px rgb(23 23 23 / .25); transition: transform .25s var(--ease), box-shadow .25s var(--ease); }
+.maker-carte:hover { transform: translateY(-3px); box-shadow: 0 0 0 1px var(--line-strong), 0 14px 30px -16px rgb(23 23 23 / .35); }
+.maker-tete { display: flex; align-items: center; gap: 12px; }
+.maker-rond { width: 48px; height: 48px; font-size: 20px; flex: none; }
+.maker-id { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.maker-id b { font: 700 17px var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.maker-chiffres { font: 400 14px var(--font); color: var(--gg-gris); }
+.maker-apercus { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.maker-apercus img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: var(--gg-fond); display: block; }
+.makers-appel, .gg-communaute { margin: 34px 0 8px; padding: 26px 30px; border-radius: 24px; background: var(--gg-fond); }
+.makers-appel h2, .gg-communaute h2 { margin: 0 0 8px; font: 700 22px/28px var(--font); letter-spacing: -.02em; }
+.makers-appel p, .gg-communaute p { margin: 0; max-width: 640px; font: 400 15px/23px var(--font); color: var(--ink-soft); }
+.makers-appel-actions, .gg-communaute-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.gg-communaute { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.gg-communaute-actions { margin-top: 0; flex: none; }
+@media (max-width: 700px) {
+  .gg-communaute { flex-direction: column; align-items: flex-start; gap: 14px; padding: 22px 20px; }
+  .makers-appel { padding: 22px 20px; }
+  .makers-grille { grid-template-columns: 1fr; }
+}
